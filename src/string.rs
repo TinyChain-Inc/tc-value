@@ -47,7 +47,7 @@ pub fn render<'a>(
     env.set_fuel(Some(RENDER_FUEL));
     let template = env
         .template_from_str(template)
-        .map_err(RenderError::Template)?;
+        .map_err(|error| RenderError::Template(Box::new(error)))?;
 
     let mut output = Output {
         bytes: Vec::new(),
@@ -60,7 +60,7 @@ pub fn render<'a>(
             if error.kind() == ErrorKind::WriteFailure {
                 RenderError::OutputLimit(max_bytes)
             } else {
-                RenderError::Template(error)
+                RenderError::Template(Box::new(error))
             }
         })?;
 
@@ -94,7 +94,7 @@ pub enum RenderError {
     Parameter(Id),
     SourceLimit(usize),
     OutputLimit(usize),
-    Template(minijinja::Error),
+    Template(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl fmt::Display for RenderError {
@@ -111,7 +111,7 @@ impl fmt::Display for RenderError {
 impl std::error::Error for RenderError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Template(error) => Some(error),
+            Self::Template(error) => Some(error.as_ref()),
             _ => None,
         }
     }

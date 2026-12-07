@@ -32,8 +32,9 @@ tuples, and None have no text conversion.
 existing strings. State delegates these conversions while owning request parsing,
 method selection, container traversal, and execution.
 
-`string::render` evaluates plain-text MiniJinja templates with scalar
-parameters. Real numbers and booleans are available as native template values.
+The optional `render` feature enables `string::render` for plain-text MiniJinja
+templates with scalar parameters. Real numbers and booleans are available as
+native template values.
 Links and complex numbers use their ordinary text representation. Unknown names
 and malformed templates return errors. Template source and evaluation work have
 fixed bounds, and each caller supplies a UTF-8 output byte limit.

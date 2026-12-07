@@ -925,6 +925,7 @@ fn value_collation_matches_equality_and_is_transitive() {
     assert!(collator.cmp(&Value::from("a"), &Value::from("b")).is_lt());
 }
 
+#[cfg(feature = "render")]
 #[test]
 fn render_templates_within_source_work_and_utf8_output_limits() {
     use minijinja::ErrorKind;
@@ -938,6 +939,13 @@ fn render_templates_within_source_work_and_utf8_output_limits() {
     ];
 
     let render = |template, limit| render(template, params.iter().map(|(k, v)| (k, v)), limit);
+    let template_error = |template, limit| {
+        let RenderError::Template(error) = render(template, limit).unwrap_err() else {
+            panic!("expected a template engine error");
+        };
+
+        error.downcast_ref::<minijinja::Error>().unwrap().kind()
+    };
     let template = "{% if enabled %}{{a}} {{b}}{% endif %}";
     assert_eq!(render(template, 10).unwrap(), "{{b}} é<&");
     assert!(matches!(
@@ -945,15 +953,8 @@ fn render_templates_within_source_work_and_utf8_output_limits() {
         Err(RenderError::OutputLimit(9))
     ));
 
-    assert!(matches!(
-        render("{{unknown}}", 20),
-        Err(RenderError::Template(error)) if error.kind() == ErrorKind::UndefinedError
-    ));
-
-    assert!(matches!(
-        render("{{", 20),
-        Err(RenderError::Template(error)) if error.kind() == ErrorKind::SyntaxError
-    ));
+    assert_eq!(template_error("{{unknown}}", 20), ErrorKind::UndefinedError);
+    assert_eq!(template_error("{{", 20), ErrorKind::SyntaxError);
 
     let long_template = "é".repeat(32 * 1024 + 1);
     assert!(matches!(
@@ -961,8 +962,8 @@ fn render_templates_within_source_work_and_utf8_output_limits() {
         Err(RenderError::SourceLimit(_))
     ));
 
-    assert!(matches!(
-        render(r#"{{ "x" * 10000000 }}"#, usize::MAX),
-        Err(RenderError::Template(error)) if error.kind() == ErrorKind::OutOfFuel
-    ));
+    assert_eq!(
+        template_error(r#"{{ "x" * 10000000 }}"#, usize::MAX),
+        ErrorKind::OutOfFuel
+    );
 }

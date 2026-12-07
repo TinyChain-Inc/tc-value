@@ -21,6 +21,7 @@ use crate::class::{Class, NativeClass};
 
 pub mod class;
 mod stream;
+#[cfg(feature = "render")]
 pub mod string;
 
 pub use class::{number_type_from_path, number_type_path};
