@@ -5,15 +5,15 @@ use std::task::Poll;
 use async_hash::{Hash, Sha256};
 use bytes::Bytes;
 use collate::Collate;
-use destream::{en, IntoStream};
+use destream::{IntoStream, en};
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use get_size::GetSize;
 use number_general::{Complex, ComplexType, FloatType, IntType, Number, NumberType, UIntType};
 use safecast::TryCastFrom;
 
-use super::tests::nested;
 use crate::class::NativeClass;
 use crate::{Value, ValueCollator, ValueType};
+use super::tests::nested;
 
 #[derive(Clone, Copy, Debug)]
 enum Codec {
@@ -109,6 +109,24 @@ async fn decoding_compacts_owned_containers_and_preserves_literal_links() {
     }
 }
 
+#[tokio::test]
+async fn numeric_wire_round_trips_preserve_semantic_digests() {
+    for codec in [Codec::Json, Codec::Tbon] {
+        for value in [
+            Value::from(true),
+            Value::from(7_u8),
+            Value::from(u64::MAX),
+            Value::from(1.0_f64),
+            Value::from(0.1_f32),
+            Value::from(-0.0_f32),
+            Value::from(Number::from([1.0_f32, -0.25])),
+        ] {
+            let decoded = codec.decode(codec.encode(&value).await, 1).await.unwrap();
+            assert_eq!(Hash::<Sha256>::hash(&decoded), Hash::<Sha256>::hash(&value));
+        }
+    }
+}
+
 impl Codec {
     async fn encode<'a>(self, value: impl IntoStream<'a> + 'a) -> Vec<u8> {
         match self {
@@ -136,6 +154,7 @@ impl Codec {
             .chunks(chunk)
             .map(Bytes::copy_from_slice)
             .map(Ok::<_, std::io::Error>);
+
         match self {
             Self::Json => destream_json::try_decode((), futures::stream::iter(chunks))
                 .await
@@ -182,11 +201,13 @@ async fn canonical_depth_boundary_and_typed_tuples_across_codecs() {
             ValueCollator::default().cmp(&value, &clone),
             Ordering::Equal
         );
+
         assert_eq!(Hash::<Sha256>::hash(&value), Hash::<Sha256>::hash(&clone));
         assert_eq!(
             value.get_heap_size(),
             crate::MAX_VALUE_DEPTH * std::mem::size_of::<Value>() + 4
         );
+
         assert!(!format!("{value:?}").is_empty());
         assert!(!format!("{:#?}", nested(crate::MAX_VALUE_DEPTH, Value::default())).is_empty());
         drop(value);
@@ -204,6 +225,7 @@ async fn canonical_depth_boundary_and_typed_tuples_across_codecs() {
                     } else {
                         assert!(decoded.is_err(), "{codec:?}: depth 65 accepted");
                     }
+
                     let typed = codec.encode(TypedTuples(64, depth == 65)).await;
                     let decoded = codec.decode(typed, chunk).await;
                     if depth == 64 {
@@ -225,6 +247,7 @@ async fn interrupted_construction_and_owned_encoding_release_deep_values() {
         let complete = Codec::Json
             .encode(nested(63, Value::from("completed")))
             .await;
+
         let mut prefix = vec![b'['];
         prefix.extend(complete);
         prefix.push(b',');
@@ -240,20 +263,25 @@ async fn interrupted_construction_and_owned_encoding_release_deep_values() {
                 None => Poll::Pending,
             }
         });
+
         assert!(released.upgrade().is_some());
         assert!(destream_json::try_decode::<_, _, Value>((), source)
             .now_or_never()
             .is_none());
+
         assert!(released.upgrade().is_none());
         for polled in [false, true] {
             let mut json =
                 destream_json::encode(nested(crate::MAX_VALUE_DEPTH, Value::default())).unwrap();
+
             let mut tbon =
                 tbon::en::encode(nested(crate::MAX_VALUE_DEPTH, Value::default())).unwrap();
+
             if polled {
                 assert!(json.next().await.is_some());
                 assert!(tbon.next().await.is_some());
             }
+
             drop(json);
             drop(tbon);
         }
@@ -398,6 +426,7 @@ async fn typed_payload_validation_preserves_wire_behavior() {
     else {
         panic!("typed float")
     };
+
     assert!(f64::from(value).is_sign_negative());
 
     for input in [
@@ -508,15 +537,20 @@ async fn extra_type_entry_rejects_without_waiting_for_its_payload() {
 async fn typed_link_validates_its_separator_before_parsing_the_link() {
     use destream::de;
     struct PriorMapOrder;
+
     impl de::FromStream for PriorMapOrder {
         type Context = ();
+
         async fn from_stream<D: de::Decoder>(_: (), decoder: &mut D) -> Result<Self, D::Error> {
             struct Visitor;
+
             impl de::Visitor for Visitor {
                 type Value = PriorMapOrder;
+
                 fn expecting() -> &'static str {
                     "a typed link"
                 }
+
                 async fn visit_map<A: de::MapAccess>(
                     self,
                     mut map: A,
@@ -527,9 +561,11 @@ async fn typed_link_validates_its_separator_before_parsing_the_link() {
                     Ok(PriorMapOrder)
                 }
             }
+
             decoder.decode_map(Visitor).await
         }
     }
+
     for suffix in [
         r#""not a link" !}"#,
         r#""/valid" !}"#,
@@ -542,16 +578,19 @@ async fn typed_link_validates_its_separator_before_parsing_the_link() {
                 input.as_bytes(),
             ))])
         };
+
         let previous = destream_json::try_decode::<_, _, PriorMapOrder>((), stream())
             .await
             .err()
             .unwrap()
             .to_string();
+
         let current = destream_json::try_decode::<_, _, Value>((), stream())
             .await
             .err()
             .unwrap()
             .to_string();
+
         assert_eq!(current, previous, "{input}");
     }
 }

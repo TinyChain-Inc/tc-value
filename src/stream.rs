@@ -19,6 +19,7 @@ fn typed_value<E: de::Error>(path: &PathBuf) -> Result<Option<ValueType>, E> {
     if path.len() == prefix_len + 1 && path[..prefix_len] == VALUE_PREFIX[..] {
         return Err(E::custom(format!("unsupported value type path {path}")));
     }
+
     Ok(None)
 }
 
@@ -40,12 +41,14 @@ pub async fn decode_typed_value<D: de::Decoder>(
         if decoder.peek_kind().await? != de::Kind::Seq {
             return Err(de::Error::custom("expected a tuple payload"));
         }
+
         let value = decode_value(decoder, remaining).await?;
         decoder.finish_child(map).await?;
         value
     } else {
         decode_leaf(class, decoder, map).await?
     };
+
     Ok(Some(value))
 }
 
@@ -70,15 +73,18 @@ async fn decode_leaf<D: de::Decoder>(
                 if !re.is_real() || !im.is_real() {
                     return Err(de::Error::custom("expected real complex components"));
                 }
+
                 let re = FloatType::F32.try_cast(re).map_err(de::Error::custom)?;
                 let im = FloatType::F32.try_cast(im).map_err(de::Error::custom)?;
                 let (Float::F32(re), Float::F32(im)) = (re, im) else {
                     unreachable!("checked f32 component conversion")
                 };
+
                 Number::from(number_general::Complex::from([re, im]))
             } else {
                 Number::from_stream((), decoder).await?
             };
+
             decoder.finish_child(map).await?;
             // Explicit tags request checked conversion; schemas remain noncoercing.
             number
@@ -144,6 +150,7 @@ pub async fn decode_value<D: de::Decoder>(
                 if map.slot() == de::Slot::End {
                     return Err(de::Error::custom("expected TinyChain type path key"));
                 }
+
                 let key = String::from_stream((), decoder).await?;
                 decoder.finish_child(&mut map).await?;
                 let class = match key.parse::<PathBuf>() {
@@ -170,6 +177,7 @@ pub async fn decode_value<D: de::Decoder>(
             if frames.len() >= remaining.min(crate::MAX_VALUE_DEPTH) {
                 return Err(de::Error::custom("Value tuple nesting exceeds 64"));
             }
+
             let sequence = decoder.open_container(de::Kind::Seq, None).await?;
             let empty = sequence.slot() == de::Slot::End;
             frames.try_reserve(1).map_err(de::Error::custom)?;
@@ -178,15 +186,18 @@ pub async fn decode_value<D: de::Decoder>(
                 items: Vec::new(),
                 wrapper,
             });
+
             if !empty {
                 continue;
             }
         }
+
         loop {
             if let Some(child) = value.take() {
                 let Some(parent) = frames.last_mut() else {
                     return Ok(child);
                 };
+
                 decoder.finish_child(&mut parent.sequence).await?;
                 parent.items.try_reserve(1).map_err(de::Error::custom)?;
                 parent.items.push(child);
@@ -194,6 +205,7 @@ pub async fn decode_value<D: de::Decoder>(
                     break;
                 }
             }
+
             let frame = frames.pop().expect("completed sequence");
             if let Some(mut map) = frame.wrapper {
                 decoder.finish_child(&mut map).await?;
@@ -222,6 +234,7 @@ fn encode_string<'en, E: en::Encoder<'en>>(
 
 impl de::Visitor for LeafVisitor {
     type Value = Value;
+
     fn expecting() -> &'static str {
         "a TinyChain scalar value"
     }
@@ -293,17 +306,20 @@ impl<'en> en::ToStream<'en> for Value {
                             }
                         },
                     };
+
                     Some(Ok(match value {
                         Value::Tuple(children) => {
                             if let Err(error) = frames.try_reserve(1) {
                                 return Some(Err(en::Error::custom(error)));
                             }
+
                             frames.push(children.iter());
                             en::Event::SeqStart(Some(children.len()))
                         }
                         leaf => en::Event::Value(leaf),
                     }))
                 });
+
                 encoder.encode_events(futures::stream::iter(events))
             }
         }
@@ -341,18 +357,21 @@ impl<'en> IntoStream<'en> for Value {
                             }
                         },
                     };
+
                     Some(Ok(match value {
                         Value::Tuple(children) => {
                             let len = children.len();
                             if let Err(error) = frames.try_reserve(1) {
                                 return Some(Err(en::Error::custom(error)));
                             }
+
                             frames.push(children.into_iter());
                             en::Event::SeqStart(Some(len))
                         }
                         leaf => en::Event::Value(leaf),
                     }))
                 });
+
                 encoder.encode_events(futures::stream::iter(events))
             }
         }

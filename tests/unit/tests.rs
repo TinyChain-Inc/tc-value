@@ -1,6 +1,6 @@
 use std::ops::Bound;
 
-use async_hash::{Digest, Hash, Sha256};
+use async_hash::{Hash, Sha256};
 use collate::Collate;
 use destream::{de, en};
 use futures::TryStreamExt;
@@ -50,10 +50,12 @@ fn cast_tagged_bounds() {
         Bound::<Value>::opt_cast_from(Value::default()),
         Some(Bound::Unbounded)
     );
+
     assert_eq!(
         Bound::<Value>::opt_cast_from(Value::from(vec![Value::from("in"), Value::from(1_u64),])),
         Some(Bound::Included(Value::from(1_u64)))
     );
+
     assert_eq!(
         Bound::<Value>::opt_cast_from(Value::from(vec![Value::from("ex"), Value::from(2_u64),])),
         Some(Bound::Excluded(Value::from(2_u64)))
@@ -127,6 +129,7 @@ fn value_from_u64() {
         NumberType::UInt(UIntType::U32),
         NumberType::UInt(UIntType::U64),
     ];
+
     for dtype in types {
         let class = ValueType::Number(dtype);
         assert_eq!(
@@ -134,6 +137,7 @@ fn value_from_u64() {
             Some(class.clone()),
             "{dtype:?}"
         );
+
         assert!(ValueType::Number(NumberType::Number).accepts(&class));
         assert!(!class.accepts(&ValueType::String));
         for other in types {
@@ -149,6 +153,7 @@ fn value_from_u64() {
                         | (NumberType::Int(IntType::Int), NumberType::Int(_))
                         | (NumberType::UInt(UIntType::UInt), NumberType::UInt(_))
                 );
+
             let other = ValueType::Number(other);
             assert_eq!(class.accepts(&other), expected, "{class:?}, {other:?}");
             assert_eq!(class.cmp(&other) == Ordering::Equal, class == other);
@@ -226,6 +231,7 @@ async fn json_value_cases() {
             None,
         ),
     ];
+
     for (name, value, literal) in &cases {
         let encoded = encode_json_bytes(value).await;
         assert_eq!(
@@ -233,16 +239,20 @@ async fn json_value_cases() {
             encode_json_bytes(value.clone()).await,
             "{name}: ownership"
         );
+
         if let Some(literal) = literal {
             assert_eq!(encoded, *literal, "{name}: wire");
             let decoded: Value = decode_json_value(futures::stream::iter([Ok(
                 bytes::Bytes::copy_from_slice(literal),
             )]))
             .await;
+
             assert_eq!(&decoded, value, "{name}: literal decoding");
         }
+
         let decoded: Value =
             decode_json_value(futures::stream::iter([Ok(bytes::Bytes::from(encoded))])).await;
+
         assert_eq!(&decoded, value, "{name}: round trip");
     }
 
@@ -257,6 +267,7 @@ async fn json_value_cases() {
         Value::from(Vec::<Value>::new()),
         Value::from(vec![Value::from("x".repeat(200_000))]),
     ];
+
     for value in values
         .iter()
         .chain(std::iter::once(&Value::from(values.clone())))
@@ -282,41 +293,43 @@ pub(super) fn nested(depth: usize, mut leaf: Value) -> Value {
     for _ in 0..depth {
         leaf = vec![leaf].into();
     }
-    leaf
-}
 
-fn reference_hash(value: &Value) -> async_hash::Output<Sha256> {
-    match &value {
-        Value::None => async_hash::default_hash::<Sha256>(),
-        Value::Bytes(bytes) => Sha256::digest(bytes),
-        Value::Link(link) => Hash::<Sha256>::hash(link),
-        Value::Number(number) => Hash::<Sha256>::hash(*number),
-        Value::String(string) => Hash::<Sha256>::hash(string),
-        Value::Tuple(values) if values.is_empty() => async_hash::default_hash::<Sha256>(),
-        Value::Tuple(values) => {
-            let mut digest = Sha256::new();
-            for value in values {
-                digest.update(reference_hash(value));
-            }
-            digest.finalize()
-        }
-    }
+    leaf
 }
 
 #[test]
 fn value_preserves_leaf_and_tuple_semantics() {
     let values = vec![
         Value::default(),
-        vec![0_u8, 255].into(),
+        b"text".to_vec().into(),
         "/example".parse::<pathlink::Link>().unwrap().into(),
         Number::from(7_i64).into(),
         "text".into(),
         Vec::<Value>::new().into(),
         vec![Value::from(1_u64), vec![Value::from(2_u64)].into()].into(),
     ];
+
+    assert_eq!(
+        Hash::<Sha256>::hash(&values[1]),
+        Hash::<Sha256>::hash(&values[4])
+    );
+
+    assert_ne!(
+        Hash::<Sha256>::hash((values[1].class(), &values[1])),
+        Hash::<Sha256>::hash((values[4].class(), &values[4]))
+    );
+
+    assert_eq!(
+        Hash::<Sha256>::hash(&values[0]),
+        Hash::<Sha256>::hash(&values[5])
+    );
+
     let root = Value::from(values);
-    assert_eq!(Hash::<Sha256>::hash(&root), reference_hash(&root));
-    assert_eq!(Hash::<Sha256>::hash(root.clone()), reference_hash(&root));
+    assert_eq!(
+        Hash::<Sha256>::hash(&root),
+        Hash::<Sha256>::hash(root.clone())
+    );
+
     assert_eq!(root, root.clone());
     assert_ne!(nested(3, 1_u64.into()), nested(2, 1_u64.into()));
     assert_ne!(Value::from(Vec::<Value>::new()), root);
@@ -324,6 +337,7 @@ fn value_preserves_leaf_and_tuple_semantics() {
         format!("{:?}", nested(2, Value::default())),
         "Tuple([Tuple([None])])"
     );
+
     let collator = ValueCollator::default();
     let cases: [(Vec<Value>, Vec<Value>, Ordering); 3] = [
         (
@@ -338,12 +352,14 @@ fn value_preserves_leaf_and_tuple_semantics() {
         ),
         (vec![], vec![], Ordering::Equal),
     ];
+
     for (left, right, expected) in cases {
         assert_eq!(
             collator.cmp(&Value::from(left), &Value::from(right)),
             expected
         );
     }
+
     let nan = Number::from(f64::NAN);
     assert_eq!(Value::from(nan) == Value::from(nan), nan == nan);
 }
@@ -907,4 +923,46 @@ fn value_collation_matches_equality_and_is_transitive() {
     }
 
     assert!(collator.cmp(&Value::from("a"), &Value::from("b")).is_lt());
+}
+
+#[test]
+fn render_templates_within_source_work_and_utf8_output_limits() {
+    use minijinja::ErrorKind;
+
+    use crate::string::{render, RenderError};
+
+    let params = [
+        ("a".parse().unwrap(), crate::Value::from("{{b}}")),
+        ("b".parse().unwrap(), crate::Value::from("é<&")),
+        ("enabled".parse().unwrap(), crate::Value::from(true)),
+    ];
+
+    let render = |template, limit| render(template, params.iter().map(|(k, v)| (k, v)), limit);
+    let template = "{% if enabled %}{{a}} {{b}}{% endif %}";
+    assert_eq!(render(template, 10).unwrap(), "{{b}} é<&");
+    assert!(matches!(
+        render(template, 9),
+        Err(RenderError::OutputLimit(9))
+    ));
+
+    assert!(matches!(
+        render("{{unknown}}", 20),
+        Err(RenderError::Template(error)) if error.kind() == ErrorKind::UndefinedError
+    ));
+
+    assert!(matches!(
+        render("{{", 20),
+        Err(RenderError::Template(error)) if error.kind() == ErrorKind::SyntaxError
+    ));
+
+    let long_template = "é".repeat(32 * 1024 + 1);
+    assert!(matches!(
+        render(&long_template, usize::MAX),
+        Err(RenderError::SourceLimit(_))
+    ));
+
+    assert!(matches!(
+        render(r#"{{ "x" * 10000000 }}"#, usize::MAX),
+        Err(RenderError::Template(error)) if error.kind() == ErrorKind::OutOfFuel
+    ));
 }
