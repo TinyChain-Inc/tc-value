@@ -11,6 +11,7 @@ destream = { path = "../deps/destream", version = "0.10" }
 get-size = "0.1"
 futures = "0.3"
 hr-id = { path = "../deps/hr-id", version = "0.7" }
+minijinja = { version = "3.1", default-features = false, features = ["fuel"] }
 number-general = { path = "../deps/number-general", version = "0.14", default-features = false, features = ["hash", "stream"] }
 pathlink = { path = "../deps/pathlink", default-features = false, features = ["hash", "stream"] }
 safecast = "0.2"

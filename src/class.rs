@@ -1,9 +1,11 @@
 use std::fmt;
 
 use number_general::{ComplexType, FloatType, IntType, NumberType, UIntType};
-use pathlink::{label, path_label, PathBuf, PathLabel, PathSegment};
+use pathlink::{label, Label, PathBuf, PathSegment};
 
-const NUMBER_PREFIX: PathLabel = path_label(&["state", "scalar", "value", "number"]);
+use crate::VALUE_PREFIX;
+
+pub(super) const NUMBER_LABEL: Label = label("number");
 
 /// Minimal TinyChain class markers.
 pub trait Class: fmt::Debug + Sized {}
@@ -20,17 +22,13 @@ pub trait NativeClass: Class {
 }
 
 pub fn number_type_from_path(path: &[PathSegment]) -> Option<NumberType> {
-    let prefix_len = NUMBER_PREFIX[..].len();
-
-    if path.len() < prefix_len {
+    let (prefix, rest) = path.split_at_checked(VALUE_PREFIX.len())?;
+    let (name, suffix) = rest.split_first()?;
+    if prefix != &VALUE_PREFIX[..] || *name != NUMBER_LABEL {
         return None;
     }
 
-    if path[..prefix_len] != NUMBER_PREFIX[..] {
-        return None;
-    }
-
-    number_type_from_suffix(&path[prefix_len..])
+    number_type_from_suffix(suffix)
 }
 
 // Keep parsing and canonical formatting on the same family/width mapping.
@@ -55,7 +53,7 @@ macro_rules! number_paths {
         }
 
         pub fn number_type_path(dtype: &NumberType) -> PathBuf {
-            let prefix = PathBuf::from(NUMBER_PREFIX);
+            let prefix = PathBuf::from(VALUE_PREFIX).append(NUMBER_LABEL);
             match dtype {
                 NumberType::Number => prefix,
                 NumberType::Bool => prefix.append(label("bool")),

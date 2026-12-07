@@ -21,10 +21,10 @@ use crate::class::{Class, NativeClass};
 
 pub mod class;
 mod stream;
-
-pub use number_general::NumberType;
+pub mod string;
 
 pub use class::{number_type_from_path, number_type_path};
+pub use number_general::NumberType;
 pub use stream::{decode_typed_value, decode_value};
 
 const VALUE_PREFIX: PathLabel = path_label(&["state", "scalar", "value"]);
@@ -96,14 +96,7 @@ impl<D: Digest> Hash<D> for &Value {
             Value::Link(link) => Hash::<D>::hash(link),
             Value::Number(number) => Hash::<D>::hash(*number),
             Value::String(string) => Hash::<D>::hash(string),
-            Value::Tuple(items) if items.is_empty() => async_hash::default_hash::<D>(),
-            Value::Tuple(items) => {
-                let mut digest = D::new();
-                for item in items {
-                    digest.update(Hash::<D>::hash(item));
-                }
-                digest.finalize()
-            }
+            Value::Tuple(items) => Hash::<D>::hash(items),
         }
     }
 }
@@ -249,9 +242,37 @@ impl ValueType {
 
         Some(&path[prefix_len])
     }
+
+    fn suffix(&self) -> Option<Label> {
+        match self {
+            Self::Number(NumberType::Number) => Some(class::NUMBER_LABEL),
+            Self::Number(_) => None,
+            Self::Bytes => Some(LABEL_BYTES),
+            Self::Link => Some(LABEL_LINK),
+            Self::None => Some(LABEL_NONE),
+            Self::String => Some(LABEL_STRING),
+            Self::Tuple => Some(LABEL_TUPLE),
+        }
+    }
 }
 
 impl Class for ValueType {}
+
+impl<D: Digest> Hash<D> for ValueType {
+    fn hash(self) -> Output<D> {
+        Hash::<D>::hash(&self)
+    }
+}
+
+impl<D: Digest> Hash<D> for &ValueType {
+    fn hash(self) -> Output<D> {
+        if let Some(suffix) = self.suffix() {
+            Hash::<D>::hash(format_args!("{VALUE_PREFIX}/{suffix}"))
+        } else {
+            Hash::<D>::hash(format_args!("{}", self.path()))
+        }
+    }
+}
 
 impl NativeClass for ValueType {
     fn from_path(path: &[PathSegment]) -> Option<Self> {
@@ -272,16 +293,11 @@ impl NativeClass for ValueType {
     }
 
     fn path(&self) -> PathBuf {
-        let suffix = match self {
-            Self::Number(dtype) => return number_type_path(dtype),
-            Self::Bytes => LABEL_BYTES,
-            Self::Link => LABEL_LINK,
-            Self::None => LABEL_NONE,
-            Self::String => LABEL_STRING,
-            Self::Tuple => LABEL_TUPLE,
-        };
-
-        PathBuf::from(VALUE_PREFIX).append(suffix)
+        if let Self::Number(dtype) = self {
+            number_type_path(dtype)
+        } else {
+            PathBuf::from(VALUE_PREFIX).append(self.suffix().expect("non-numeric class suffix"))
+        }
     }
 }
 
@@ -483,7 +499,9 @@ macro_rules! value_tuple {
 }
 
 value_tuple!(1; T1: 0);
+
 value_tuple!(2; T1: 0, T2: 1);
+
 value_tuple!(3; T1: 0, T2: 1, T3: 2);
 
 impl TryCastFrom<Value> for bool {
