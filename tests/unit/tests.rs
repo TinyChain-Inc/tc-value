@@ -930,7 +930,7 @@ fn value_collation_matches_equality_and_is_transitive() {
 fn render_templates_within_source_work_and_utf8_output_limits() {
     use minijinja::ErrorKind;
 
-    use crate::string::{render, RenderError};
+    use crate::string::{RenderError, TCStringExt};
 
     let params = [
         ("a".parse().unwrap(), crate::Value::from("{{b}}")),
@@ -938,32 +938,35 @@ fn render_templates_within_source_work_and_utf8_output_limits() {
         ("enabled".parse().unwrap(), crate::Value::from(true)),
     ];
 
-    let render = |template, limit| render(template, params.iter().map(|(k, v)| (k, v)), limit);
-    let template_error = |template, limit| {
-        let RenderError::Template(error) = render(template, limit).unwrap_err() else {
+    let render = |template: &str| template.render(params.iter().map(|(k, v)| (k, v)));
+    let template_error = |template| {
+        let RenderError::Template(error) = render(template).unwrap_err() else {
             panic!("expected a template engine error");
         };
 
         error.downcast_ref::<minijinja::Error>().unwrap().kind()
     };
     let template = "{% if enabled %}{{a}} {{b}}{% endif %}";
-    assert_eq!(render(template, 10).unwrap(), "{{b}} é<&");
-    assert!(matches!(
-        render(template, 9),
-        Err(RenderError::OutputLimit(9))
-    ));
+    assert_eq!(render(template).unwrap(), "{{b}} é<&");
 
-    assert_eq!(template_error("{{unknown}}", 20), ErrorKind::UndefinedError);
-    assert_eq!(template_error("{{", 20), ErrorKind::SyntaxError);
+    let limit = 1024 * 1024;
+    let text = Value::from("é".repeat(limit / 2));
+    let params = [("text".parse().unwrap(), text)];
+    let render = |template: &str| template.render(params.iter().map(|(k, v)| (k, v)));
+    assert_eq!(render("{{text}}").unwrap().len(), limit);
+    assert!(matches!(render("{{text}}!"), Err(RenderError::OutputLimit(n)) if n == limit));
+
+    assert_eq!(template_error("{{unknown}}"), ErrorKind::UndefinedError);
+    assert_eq!(template_error("{{"), ErrorKind::SyntaxError);
 
     let long_template = "é".repeat(32 * 1024 + 1);
     assert!(matches!(
-        render(&long_template, usize::MAX),
+        render(&long_template),
         Err(RenderError::SourceLimit(_))
     ));
 
     assert_eq!(
-        template_error(r#"{{ "x" * 10000000 }}"#, usize::MAX),
+        template_error(r#"{{ "x" * 10000000 }}"#),
         ErrorKind::OutOfFuel
     );
 }
