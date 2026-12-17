@@ -5,15 +5,15 @@ use std::task::Poll;
 use async_hash::{Hash, Sha256};
 use bytes::Bytes;
 use collate::Collate;
-use destream::{IntoStream, en};
+use destream::{en, IntoStream};
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use get_size::GetSize;
 use number_general::{Complex, ComplexType, FloatType, IntType, Number, NumberType, UIntType};
 use safecast::TryCastFrom;
 
+use super::tests::nested;
 use crate::class::NativeClass;
 use crate::{Value, ValueCollator, ValueType};
-use super::tests::nested;
 
 #[derive(Clone, Copy, Debug)]
 enum Codec {
